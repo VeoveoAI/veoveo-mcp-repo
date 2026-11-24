@@ -106,6 +106,20 @@ page, and the page asks for the rest. While someone browses a repository, this s
 
 It shows `main` unless the page chooses a branch.
 
+A native Repo App address may explicitly choose `view=files`, a readable
+`repository`, an immutable `revision`, and an optional repository-relative folder
+`path`. This opens the existing Files gallery under `@revision`, rather than
+asking for the push history of an immutable revision. The optional `branch` must
+agree with that pin. Root and folder navigation, pictures, search and file links
+continue to use the selected pin and current caller's ordinary native reads.
+Invalid folder traversal or conflicting pins do not start a gallery read.
+
+The viewer retains that exact Files location when tool input arrives before or
+after bridge initialization. The gallery navigation callback is resolved when
+used, after the native gallery has installed it. Changing repository or branch
+resets the folder, while ordinary activity links keep their existing behavior.
+There is no new route, index, source copy or permission implied by the address.
+
 ## Factory
 
 `openshell/` holds the toolchain and the script that builds and starts the server. It asks for no GPU, no network rule and no provider.
