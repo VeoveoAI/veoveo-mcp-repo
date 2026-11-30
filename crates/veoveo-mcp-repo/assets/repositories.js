@@ -3,7 +3,8 @@
 // the page. A location is { repository: { id, name }, folders: [names] }, and none is the list of
 // repositories.
 veoveoGallery((ui) => {
-  veoveoViewer.moves(ui.go);
+  // The native gallery installs ui.go after calling this adapter factory.
+  veoveoViewer.moves((at) => ui.go(at));
   const branch = () => veoveoViewer.filesBranch();
   const viewUrl = (repository, path) =>
     `/${["view", "lore", repository, branch(), ...path.split("/")].map(encodeURIComponent).join("/")}`;
@@ -90,7 +91,7 @@ veoveoGallery((ui) => {
     placeholder: "Search",
     remoteSearch: true,
     list: async ({ at, search, cursor }) => {
-      veoveoViewer.inRepository(at ? at.repository : null);
+      veoveoViewer.inRepository(at ? at.repository : null, at?.folders || []);
       const asked = {};
       if (at) {
         asked.repository = at.repository.id;

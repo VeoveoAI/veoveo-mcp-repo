@@ -87,6 +87,7 @@ const veoveoViewer = (() => {
     view: "activity",
     repository: null, // { id, name }
     branch: null,
+    filesFolders: [],
     selected: null,
     filter: "all",
     words: "",
@@ -101,6 +102,8 @@ const veoveoViewer = (() => {
     showText: new Set(),
   };
   let gallery = null;
+  let connected = false;
+  let heldEntry = null;
   let turn = 0;
   const changes = new Map(); // `${id}\0${against}` -> a promise of the tool's answer
   const summaries = new Map(); // id -> summary
@@ -296,6 +299,7 @@ const veoveoViewer = (() => {
     Object.assign(state, changed);
     if (changed.selected) { state.closed = new Set(); state.showText = new Set(); state.whole = false; }
     const moved = state.repository?.id !== before || state.branch !== beforeBranch;
+    if (moved) state.filesFolders = [];
     if (state.view === "files" || state.view === "repositories") {
       showGallery();
     } else if (moved || changed.reload) {
@@ -306,8 +310,9 @@ const veoveoViewer = (() => {
     render();
   };
   const showGallery = () => {
-    if (!gallery) return;
-    gallery(state.view === "files" && state.repository ? { repository: state.repository, folders: [] } : null);
+    if (!gallery || !connected) return;
+    gallery(state.view === "files" && state.repository
+      ? { repository: state.repository, folders: [...state.filesFolders] } : null);
   };
   const openFactory = (running) => {
     const query = new URLSearchParams();
@@ -627,6 +632,7 @@ const veoveoViewer = (() => {
   const branchSelect = () => {
     if (!state.repository || state.view === "branches") return null;
     const names = state.branches.map((branch) => branch.name);
+    if (state.branch && !names.includes(state.branch)) names.unshift(state.branch);
     if (!names.length) return null;
     const files = state.view === "files";
     const chosen = state.branch || (files ? (names.includes("main") ? "main" : names[0]) : "");
@@ -704,30 +710,68 @@ const veoveoViewer = (() => {
     }
   });
 
-  // An address the page was opened at, as the host hands it over: `repository`, `branch`, `revision`.
-  window.addEventListener("message", async (event) => {
+  // The host forwards the existing App URL query through native tool input.
+  const filesLocation = (asked) => {
+    if (asked.view !== "files" || typeof asked.repository !== "string"
+        || typeof asked.revision !== "string" || !/^[0-9a-f]{32}$/.test(asked.repository)
+        || !/^[0-9a-f]{64}$/.test(asked.revision)
+        || (asked.branch && asked.branch !== `@${asked.revision}`)) return null;
+    const path = asked.path === undefined || asked.path === "/" ? "" : asked.path;
+    if (typeof path !== "string" || path.length > 4096 || /[\\\x00-\x1f\x7f]/.test(path)) return null;
+    const folders = path ? path.split("/") : [];
+    if (folders.some((part) => !part || part === "." || part === "..")) return null;
+    return { repository: { id: asked.repository, name: asked.repository },
+      branch: `@${asked.revision}`, folders };
+  };
+  const enter = async (asked) => {
+    if (asked.view === "files") {
+      const location = filesLocation(asked);
+      if (!location) {
+        toast("This pinned folder address is invalid.");
+        return;
+      }
+      ++turn; // An earlier activity reply cannot replace the selected location.
+      state.repository = location.repository;
+      state.branch = location.branch;
+      state.filesFolders = location.folders;
+      state.view = "files";
+      state.selected = null;
+      state.branches = [];
+      showGallery();
+      render();
+      return;
+    }
+    state.repository = { id: asked.repository, name: asked.repositoryName || asked.repository };
+    state.branch = asked.branch || null;
+    state.filesFolders = [];
+    state.view = "activity";
+    state.selected = asked.revision ? `${asked.repository}\0${asked.revision}` : null;
+    await load(false);
+    const named = state.pushes[0]?.repositoryName;
+    if (named && state.repository?.id === asked.repository && state.view === "activity") {
+      state.repository = { id: asked.repository, name: named };
+      render();
+    }
+  };
+  window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
     const message = event.data;
     if (!message || message.method !== "ui/notifications/tool-input") return;
     const asked = message.params?.arguments || {};
     if (!asked.repository) return;
-    state.repository = { id: asked.repository, name: asked.repositoryName || asked.repository };
-    state.branch = asked.branch || null;
-    state.view = "activity";
-    state.selected = asked.revision ? `${asked.repository}\0${asked.revision}` : null;
-    await load(false);
-    const named = state.pushes[0]?.repositoryName;
-    if (named) {
-      state.repository = { id: asked.repository, name: named };
-      render();
-    }
+    if (!connected) heldEntry = asked;
+    else void enter(asked);
   });
 
-  // The gallery connects to the host, and the viewer starts then.
+  // Gallery initialization and host input may finish in either order.
   const connect = veoveoApp.connect;
   veoveoApp.connect = async (...args) => {
     await connect(...args);
-    load(false);
+    connected = true;
+    const asked = heldEntry;
+    heldEntry = null;
+    if (asked) await enter(asked);
+    else if (state.view !== "files") void load(false);
   };
   const style = document.createElement("style");
   style.textContent = VIEWER_STYLE;
@@ -741,7 +785,10 @@ const veoveoViewer = (() => {
     /** The gallery says how to move it. */
     moves: (go) => { gallery = go; },
     /** The gallery says where it went. */
-    inRepository: (repository) => {
+    inRepository: (repository, folders = []) => {
+      // The hidden gallery also bootstraps while Activity is selected.
+      if (state.view !== "files" && state.view !== "repositories") return;
+      state.filesFolders = [...folders];
       const moved = (repository?.id || null) !== (state.repository?.id || null);
       if (moved) {
         state.repository = repository;
