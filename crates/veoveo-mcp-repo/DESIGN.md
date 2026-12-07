@@ -63,7 +63,7 @@ Everything comes from the Hub, read as the person, so Lore's rules decide:
 
 | What | From |
 |---|---|
-| Repositories and branches | `GET /lore/{profile}/repositories` and `.../branches`, read again on each `activity`, so a page names only what the person may read now |
+| Repositories and branches | `GET /lore/repositories` and `.../branches`, read again on each `activity`, so a page names only what the person may read now |
 | A push | `.../history/{branch}`. A revision never changes, so what Lore says of one is held in memory by revision |
 | What it changed | `.../changes/{revision}`, read each time, since what a person sees of a link depends on their grant on it. `summaries` keeps only counts and file names, by revision, after the person's repositories are read |
 | A file before and after | `.../files/@{revision}/{path}`, which names one revision where a branch goes |

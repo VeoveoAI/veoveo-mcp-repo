@@ -371,11 +371,9 @@ impl Reader {
         })
     }
 
-    /// `GET /lore/{profile}/repositories`: the repositories the caller holds a grant on.
+    /// `GET /lore/repositories`: the repositories the caller holds a grant on.
     pub async fn repositories(&self) -> Result<Vec<Repository>, HubError> {
-        let url = self
-            .hub
-            .route(["lore", self.profile.as_str(), "repositories"]);
+        let url = self.hub.route(["lore", "repositories"]);
         let answer = self.get(url, LISTING_TIMEOUT).await?;
         Ok(serde_json::from_slice::<Repositories>(&answer.body)?.repositories)
     }
@@ -390,7 +388,6 @@ impl Reader {
         let url = self.hub.route(
             [
                 "lore",
-                self.profile.as_str(),
                 "repositories",
                 repository.as_str(),
                 "files",
@@ -409,7 +406,7 @@ impl Reader {
 }
 
 impl Reader {
-    /// `GET /lore/{profile}/repositories/{id}/tree/{branch}`: everything on the branch's tip, by
+    /// `GET /lore/repositories/{id}/tree/{branch}`: everything on the branch's tip, by
     /// one read.
     pub async fn tree(
         &self,
@@ -418,7 +415,6 @@ impl Reader {
     ) -> Result<Tree, HubError> {
         let url = self.hub.route([
             "lore",
-            self.profile.as_str(),
             "repositories",
             repository.as_str(),
             "tree",
@@ -433,20 +429,16 @@ impl Reader {
 }
 
 impl Reader {
-    /// `GET /lore/{profile}/repositories/{id}/branches`: its live branches, by name.
+    /// `GET /lore/repositories/{id}/branches`: its live branches, by name.
     pub async fn branches(&self, repository: &RepositoryId) -> Result<Vec<Branch>, HubError> {
-        let url = self.hub.route([
-            "lore",
-            self.profile.as_str(),
-            "repositories",
-            repository.as_str(),
-            "branches",
-        ]);
+        let url = self
+            .hub
+            .route(["lore", "repositories", repository.as_str(), "branches"]);
         let answer = self.get(url, LISTING_TIMEOUT).await?;
         Ok(serde_json::from_slice::<Branches>(&answer.body)?.branches)
     }
 
-    /// `GET /lore/{profile}/repositories/{id}/history/{branch}`: up to `count` revisions, newest
+    /// `GET /lore/repositories/{id}/history/{branch}`: up to `count` revisions, newest
     /// first, from `from` or its tip.
     pub async fn history(
         &self,
@@ -457,7 +449,6 @@ impl Reader {
     ) -> Result<HistoryPage, HubError> {
         let mut url = self.hub.route([
             "lore",
-            self.profile.as_str(),
             "repositories",
             repository.as_str(),
             "history",
@@ -474,7 +465,7 @@ impl Reader {
         Ok(serde_json::from_slice(&answer.body)?)
     }
 
-    /// `GET /lore/{profile}/repositories/{id}/changes/{revision}`: what it changed, compared with
+    /// `GET /lore/repositories/{id}/changes/{revision}`: what it changed, compared with
     /// `against` or the revision before it.
     pub async fn changes(
         &self,
@@ -484,7 +475,6 @@ impl Reader {
     ) -> Result<ChangeList, HubError> {
         let mut url = self.hub.route([
             "lore",
-            self.profile.as_str(),
             "repositories",
             repository.as_str(),
             "changes",
@@ -519,7 +509,6 @@ impl Reader {
         let url = self.hub.route(
             [
                 "lore",
-                self.profile.as_str(),
                 "repositories",
                 repository.as_str(),
                 "files",
