@@ -19,7 +19,9 @@ port         8808
 ```
 
 The server is named for what people look at, and Lore stays the name of the service that holds it: a file still opens on the Hub's `/view/lore/` page, and is still
-read through the Hub's `/lore/` routes. This server has no tables and never reaches Lore's schema.
+read through the Hub's `/lore/` routes. The link a person is given to one file is the file's own URL,
+`/lore/repositories/{repository}/files/{branch}/{path}` on the Hub: a browser opening it lands on that page, and a program reads the file
+at it with its own bearer. This server has no tables and never reaches Lore's schema.
 
 ## Standards And Protocols
 
