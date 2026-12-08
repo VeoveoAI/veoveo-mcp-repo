@@ -4,7 +4,7 @@
 // repositories.
 veoveoGallery((ui) => {
   // The native gallery installs ui.go after calling this adapter factory.
-  veoveoViewer.moves((at) => ui.go(at));
+  veoveoViewer.gallery(ui);
   const branch = () => veoveoViewer.filesBranch();
   const viewUrl = (item) => {
     const parts = ["view", "lore", item.repository.id, item.branch, ...item.path.split("/")];
@@ -157,7 +157,7 @@ veoveoGallery((ui) => {
     }, ui.PICTURE_TIMEOUT)).thumbnails,
     thumbnail: (item, size) => ui.tool("thumbnail", { ...sourceOf(item), size }, ui.PICTURE_TIMEOUT),
     open: viewUrl,
-    openLabel: (item) => /\.(usd|usda|usdc|usdz)$/i.test(item.path) ? "Open in USD viewer" : "Open file",
+    openLabel: (item) => item.kind === "scene" ? "Open in USD viewer" : "Open file",
     location: {
       encode: (item) => ({ previewRepository: item.repository.id, previewRef: item.branch, previewPath: item.path }),
       key: (args) => {

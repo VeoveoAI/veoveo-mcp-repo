@@ -42,15 +42,17 @@ const veoveoViewer = (() => {
   const who = (push) => push.by.email || push.by.name || "Someone";
   const titleOf = (message) => message.split("\n")[0] || "No message";
   const bodyOf = (message) => message.split("\n").slice(1).join("\n").trim();
-  const extension = (path) => {
-    const name = path.split("/").pop();
-    const dot = name.lastIndexOf(".");
-    return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  let mediaKind;
+  let extension;
+  const DOCUMENT_PREVIEWS = new Set(["pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp"]);
+  const VISUAL_PREVIEWS = new Set(["scene", "model", "image", "video", "audio"]);
+  const nameOf = (path) => path.split("/").pop();
+  const showsPicture = (path) => {
+    const name = nameOf(path);
+    return VISUAL_PREVIEWS.has(mediaKind(name)) || DOCUMENT_PREVIEWS.has(extension(name));
   };
-  const PICTURES = new Set(["usd", "usda", "usdc", "usdz", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif", "ico", "psd", "svg", "tga", "exr", "hdr", "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ogv", "3gp", "glb", "gltf", "fbx", "obj", "stl", "ply", "dae", "3ds", "off", "step", "stp", "iges", "igs", "brep", "3mf", "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "odp"]);
-  const showsPicture = (path) => PICTURES.has(extension(path));
-  const hasText = (path) => !showsPicture(path) || extension(path) === "usda";
-  const isStage = (path) => ["usd", "usda", "usdc", "usdz"].includes(extension(path));
+  const hasText = (path) => !showsPicture(path) || extension(nameOf(path)) === "usda";
+  const isStage = (path) => mediaKind(nameOf(path)) === "scene";
   const dayOf = (at) => {
     const date = new Date(at);
     const midnight = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
@@ -802,8 +804,12 @@ const veoveoViewer = (() => {
     /** Which branch the gallery reads. */
     filesBranch: () => state.branch || "main",
     previewSource,
-    /** The gallery says how to move it. */
-    moves: (go) => { gallery = go; },
+    /** The gallery supplies navigation and its common media types. */
+    gallery: (ui) => {
+      gallery = (at) => ui.go(at);
+      mediaKind = ui.kindOf;
+      extension = ui.extensionOf;
+    },
     /** The gallery says where it went. */
     inRepository: (repository, folders = []) => {
       // The hidden gallery also bootstraps while Activity is selected.

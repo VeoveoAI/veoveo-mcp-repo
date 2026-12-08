@@ -26,6 +26,9 @@ const PICTURES: [&str; 29] = [
     "psd", "svg", "tga", "exr", "hdr", "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv",
     "mpg", "mpeg", "ogv", "3gp",
 ];
+const AUDIO: [&str; 10] = [
+    "mp3", "wav", "flac", "ogg", "oga", "m4a", "aac", "opus", "wma", "aiff",
+];
 const MODELS: [&str; 15] = [
     "glb", "gltf", "fbx", "obj", "stl", "ply", "dae", "3ds", "off", "step", "stp", "iges", "igs",
     "brep", "3mf",
@@ -65,7 +68,7 @@ fn rank(name: &str) -> Option<u8> {
     let is = |names: &[&str]| names.contains(&extension.as_str());
     if is(&STAGES) {
         Some(0)
-    } else if is(&PICTURES) {
+    } else if is(&PICTURES) || is(&AUDIO) {
         Some(1)
     } else if is(&MODELS) {
         Some(2)
@@ -551,6 +554,14 @@ mod tests {
         let (found, total) = index.search("", "r", 1, 1).unwrap();
         assert_eq!(found.len(), 1);
         assert!(total > 1);
+    }
+
+    #[test]
+    fn audio_waveforms_can_show_in_activity_and_folder_covers() {
+        for name in ["voice.MP3", "tape.wav", "music.flac", "room.opus"] {
+            assert_eq!(picture_rank(name), Some(1), "{name}");
+        }
+        assert_eq!(picture_rank("voice.txt"), None);
     }
 
     #[test]

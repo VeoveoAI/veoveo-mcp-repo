@@ -122,7 +122,8 @@ preview reads that file as the current caller even if it lies beyond the current
 page. Gallery pages opt into their exact revision for preview keys and viewer
 addresses. Closing a preview leaves the current folder and the browser's
 existing browse parameters in place. The gallery offers the file's native
-viewer when the host registers one.
+viewer when the host registers one. Activity uses the shared gallery's media
+classification for audio waveforms and other visual file changes.
 
 For model formats whose relative references may reach other files, including
 glTF and OBJ, a root content address is insufficient to serve a kept image.
