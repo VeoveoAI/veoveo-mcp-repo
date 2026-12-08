@@ -292,31 +292,35 @@ impl RepoMcp {
                     revision = index.revision().map(str::to_owned);
                 }
                 let folder = request.path.as_ref().map_or("", FilePath::as_str);
-                let page = match search {
+                let (files_on_page, total) = match search {
                     Some(search) => index.search(folder, search, offset, limit),
                     None => index.page(folder, offset, limit),
                 }
                 .ok_or_else(|| ToolError::Rejected("this folder is not there".to_owned()))?;
-                let items: Vec<BrowseItem> = futures::stream::iter(&page.0)
-                    .map(|item| async {
-                        let mut browsed = browse_item(item);
-                        if browsed.entry_type == EntryType::Directory
-                            && index.could_have_portrait(&item.path)
-                        {
-                            browsed.cover = if request.with_revision {
-                                None
-                            } else {
-                                Some(files(
-                                    &portraits::cover(&reader, &repository, &index, &item.path)
-                                        .await,
-                                ))
-                            };
-                        }
-                        browsed
-                    })
-                    .buffered(READS_AT_ONCE)
-                    .collect()
-                    .await;
+                let items: Vec<BrowseItem> = {
+                    let (reader, repository, index) = (&reader, &repository, &index);
+                    let defer_portraits = request.with_revision;
+                    futures::stream::iter(files_on_page)
+                        .map(|item| async move {
+                            let mut browsed = browse_item(&item);
+                            if browsed.entry_type == EntryType::Directory
+                                && index.could_have_portrait(&item.path)
+                            {
+                                browsed.cover = if defer_portraits {
+                                    None
+                                } else {
+                                    Some(files(
+                                        &portraits::cover(reader, repository, index, &item.path)
+                                            .await,
+                                    ))
+                                };
+                            }
+                            browsed
+                        })
+                        .buffered(READS_AT_ONCE)
+                        .collect()
+                        .await
+                };
                 let mut wanted = Vec::new();
                 for browsed in &items {
                     let shows = match (&browsed.entry_type, &browsed.stage, &browsed.cover) {
@@ -329,7 +333,7 @@ impl RepoMcp {
                         wanted.push((repository.clone(), index.clone(), path));
                     }
                 }
-                (items, page.1, wanted)
+                (items, total, wanted)
             }
         };
         let end = offset.saturating_add(limit);
