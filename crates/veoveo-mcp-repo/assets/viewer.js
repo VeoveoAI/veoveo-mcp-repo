@@ -104,6 +104,7 @@ const veoveoViewer = (() => {
   let gallery = null;
   let connected = false;
   let heldEntry = null;
+  let linkedFolder = null;
   let turn = 0;
   const changes = new Map(); // `${id}\0${against}` -> a promise of the tool's answer
   const summaries = new Map(); // id -> summary
@@ -711,6 +712,15 @@ const veoveoViewer = (() => {
   });
 
   // The host forwards the existing App URL query through native tool input.
+  const previewSource = (asked) => {
+    const { previewRepository: repository, previewRef: branch, previewPath: path } = asked;
+    if (typeof repository !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(repository)
+        || typeof branch !== "string" || !branch || branch.length > 4096
+        || /[\x00-\x1f\x7f]/.test(branch)
+        || typeof path !== "string" || !path || path.length > 4096 || /[\\\x00-\x1f\x7f]/.test(path)
+        || path.split("/").some((part) => !part || part === "." || part === "..")) return null;
+    return { repository, branch, path };
+  };
   const filesLocation = (asked) => {
     if (asked.view !== "files" || typeof asked.repository !== "string"
         || typeof asked.revision !== "string" || !/^[0-9a-f]{32}$/.test(asked.repository)
@@ -724,12 +734,20 @@ const veoveoViewer = (() => {
       branch: `@${asked.revision}`, folders };
   };
   const enter = async (asked) => {
-    if (asked.view === "files") {
-      const location = filesLocation(asked);
+    const preview = previewSource(asked);
+    if (asked.view === "files" || (preview && !asked.repository)) {
+      const location = asked.view === "files" ? filesLocation(asked)
+        : { repository: { id: preview.repository, name: preview.repository }, branch: preview.branch,
+          folders: preview.path.split("/").slice(0, -1) };
       if (!location) {
         toast("This pinned folder address is invalid.");
         return;
       }
+      const address = `${location.repository.id}\0${location.branch}\0${location.folders.join("/")}`;
+      if (state.view === "files" && (asked.view === "files"
+        ? linkedFolder === address
+        : state.repository?.id === location.repository.id)) return;
+      linkedFolder = asked.view === "files" ? address : null;
       ++turn; // An earlier activity reply cannot replace the selected location.
       state.repository = location.repository;
       state.branch = location.branch;
@@ -741,6 +759,7 @@ const veoveoViewer = (() => {
       render();
       return;
     }
+    linkedFolder = null;
     state.repository = { id: asked.repository, name: asked.repositoryName || asked.repository };
     state.branch = asked.branch || null;
     state.filesFolders = [];
@@ -758,7 +777,7 @@ const veoveoViewer = (() => {
     const message = event.data;
     if (!message || message.method !== "ui/notifications/tool-input") return;
     const asked = message.params?.arguments || {};
-    if (!asked.repository) return;
+    if (!asked.repository && !previewSource(asked)) return;
     if (!connected) heldEntry = asked;
     else void enter(asked);
   });
@@ -782,6 +801,7 @@ const veoveoViewer = (() => {
   return {
     /** Which branch the gallery reads. */
     filesBranch: () => state.branch || "main",
+    previewSource,
     /** The gallery says how to move it. */
     moves: (go) => { gallery = go; },
     /** The gallery says where it went. */

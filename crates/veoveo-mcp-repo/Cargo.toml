@@ -36,6 +36,7 @@ server = [
     "dep:rustls",
     "dep:secrecy",
     "dep:serde_json",
+    "dep:sha2",
     "dep:tokio",
     "tokio/rt-multi-thread",
     "tokio/macros",
@@ -70,6 +71,7 @@ rmcp = { workspace = true, features = ["server", "macros", "schemars", "transpor
 rustls = { workspace = true, optional = true }
 secrecy = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["sync", "time", "net"] }
 tracing = { workspace = true, optional = true }
 url = { workspace = true, optional = true }

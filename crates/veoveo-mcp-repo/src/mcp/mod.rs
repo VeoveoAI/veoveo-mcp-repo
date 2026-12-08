@@ -1,5 +1,6 @@
 //! One typed route table binds requests, outputs, discovery and current permissions.
 mod declarations;
+mod portraits;
 mod requirements;
 mod setup;
 
@@ -7,10 +8,7 @@ use futures::{StreamExt as _, TryStreamExt as _};
 use rmcp::{ErrorData as McpError, RoleServer, service::RequestContext};
 use std::{
     collections::HashSet,
-    sync::{
-        Arc, LazyLock, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, LazyLock, Mutex},
 };
 use veoveo_hub_sdk::{
     apps::{AppHtml, AppUri, UiVisibility},
@@ -30,8 +28,8 @@ use crate::{
         EntryType, FileDiff, FileDiffRequest, FileEntry, FileListing, FilePath, FileThumbnail,
         FileThumbnails, LinkPushes, LinkPushesRequest, ListFilesRequest, MOST_AT_ONCE,
         MOST_ON_A_PAGE, MOST_SUMMARIES, PagePicture, ReadyThumbnail, RepoPermission, RepositoryId,
-        RepositorySummary, Summaries, SummariesRequest, Summary, ThumbnailRequest, ThumbnailSize,
-        ThumbnailsRequest,
+        RepositorySummary, Revision, Summaries, SummariesRequest, Summary, ThumbnailRequest,
+        ThumbnailSize, ThumbnailsRequest,
     },
     hub::{EntryKind, FileAt, Hub, HubError, Reader},
     index::{Index, Indexes, Item, is_stage, picture_rank},
@@ -198,6 +196,35 @@ impl RepoMcp {
     ) -> Result<Browse, ToolError> {
         let reader = self.reader(&context)?;
         let branch = branch_or_default(request.branch);
+        if let Some(path) = request.file {
+            let repository = request.repository.ok_or_else(|| {
+                ToolError::Rejected("an exact file needs a repository".to_owned())
+            })?;
+            let index = self
+                .indexes
+                .at_tip(&reader, &repository, &branch)
+                .await
+                .map_err(|error| refused("reading the repository", &error))?;
+            let items: Vec<_> = index
+                .exact_file(path.as_str())
+                .as_ref()
+                .map(browse_item)
+                .into_iter()
+                .collect();
+            let repository_name = reader
+                .repositories()
+                .await
+                .ok()
+                .and_then(|entries| entries.into_iter().find(|entry| entry.id == repository))
+                .map(|entry| entry.name);
+            return Ok(Browse {
+                total: items.len() as u64,
+                items,
+                revision: index.revision().map(str::to_owned),
+                repository_name,
+                ..Default::default()
+            });
+        }
         let limit = request.limit.unwrap_or(PAGE).clamp(1, MOST_ON_A_PAGE) as usize;
         let offset = match request.cursor.as_deref() {
             None => 0,
@@ -211,6 +238,7 @@ impl RepoMcp {
             .map(str::trim)
             .filter(|search| !search.is_empty());
         let mut filling = false;
+        let mut revision = None;
         let (items, total, wanted) = match request.repository {
             None => {
                 let mut repositories = reader
@@ -231,7 +259,10 @@ impl RepoMcp {
                     .take(limit)
                     .map(|repository| {
                         let known = self.indexes.latest(&repository.id, &branch);
-                        let cover = known.as_ref().map(|index| files(&index.cover_of("")));
+                        let cover = known
+                            .as_ref()
+                            .filter(|index| !index.could_have_portrait(""))
+                            .map(|index| files(&index.cover_of("")));
                         if let (Some(index), Some(cover)) = (&known, &cover) {
                             for path in cover {
                                 wanted.push((repository.id.clone(), index.clone(), path.clone()));
@@ -256,31 +287,48 @@ impl RepoMcp {
                     .at_tip(&reader, &repository, &branch)
                     .await
                     .map_err(|error| refused("reading the repository", &error))?;
-                filling = self.fill(&reader, &repository, &branch, &index);
+                filling = self.fill(&reader, &repository, &index);
+                if request.with_revision {
+                    revision = index.revision().map(str::to_owned);
+                }
                 let folder = request.path.as_ref().map_or("", FilePath::as_str);
                 let page = match search {
                     Some(search) => index.search(folder, search, offset, limit),
                     None => index.page(folder, offset, limit),
                 }
                 .ok_or_else(|| ToolError::Rejected("this folder is not there".to_owned()))?;
-                let mut wanted = Vec::new();
-                let items = page
-                    .0
-                    .iter()
-                    .map(|item| {
-                        let browsed = browse_item(item);
-                        let shows = match (&browsed.entry_type, &browsed.stage, &browsed.cover) {
-                            (EntryType::File, _, _) => browsed.path.clone().into_iter().collect(),
-                            (_, Some(stage), _) => vec![stage.clone()],
-                            (_, None, Some(cover)) => cover.clone(),
-                            _ => Vec::new(),
-                        };
-                        for path in shows {
-                            wanted.push((repository.clone(), index.clone(), path));
+                let items: Vec<BrowseItem> = futures::stream::iter(&page.0)
+                    .map(|item| async {
+                        let mut browsed = browse_item(item);
+                        if browsed.entry_type == EntryType::Directory
+                            && index.could_have_portrait(&item.path)
+                        {
+                            browsed.cover = if request.with_revision {
+                                None
+                            } else {
+                                Some(files(
+                                    &portraits::cover(&reader, &repository, &index, &item.path)
+                                        .await,
+                                ))
+                            };
                         }
                         browsed
                     })
-                    .collect();
+                    .buffered(READS_AT_ONCE)
+                    .collect()
+                    .await;
+                let mut wanted = Vec::new();
+                for browsed in &items {
+                    let shows = match (&browsed.entry_type, &browsed.stage, &browsed.cover) {
+                        (EntryType::File, _, _) => browsed.path.clone().into_iter().collect(),
+                        (_, Some(stage), _) => vec![stage.clone()],
+                        (_, None, Some(cover)) => cover.clone(),
+                        _ => Vec::new(),
+                    };
+                    for path in shows {
+                        wanted.push((repository.clone(), index.clone(), path));
+                    }
+                }
                 (items, page.1, wanted)
             }
         };
@@ -291,6 +339,8 @@ impl RepoMcp {
             next: (end < total).then(|| end.to_string()),
             pictures: self.page_pictures(wanted).await,
             filling,
+            revision,
+            repository_name: None,
         })
     }
 
@@ -298,17 +348,14 @@ impl RepoMcp {
     /// browsing, so Lore and each server's rules still decide. It lasts as long as their token: a
     /// later request of anyone browsing starts it again from what is not kept yet. Says whether it
     /// is under way.
-    fn fill(
-        &self,
-        reader: &Reader,
-        repository: &RepositoryId,
-        branch: &BranchName,
-        index: &Arc<Index>,
-    ) -> bool {
-        let Some(revision) = index.revision() else {
+    fn fill(&self, reader: &Reader, repository: &RepositoryId, index: &Arc<Index>) -> bool {
+        let Some(revision) = index
+            .revision()
+            .and_then(|value| Revision::parse(value).ok())
+        else {
             return false;
         };
-        let key = (repository.clone(), revision.to_owned());
+        let key = (repository.clone(), revision.as_str().to_owned());
         {
             let mut filling = self.filling.lock().unwrap_or_else(|held| held.into_inner());
             if filling.finished.contains(&key) {
@@ -322,7 +369,7 @@ impl RepoMcp {
             self.clone(),
             reader.clone(),
             repository.clone(),
-            branch.clone(),
+            revision.as_branch(),
             index.clone(),
         );
         tokio::spawn(async move {
@@ -349,8 +396,6 @@ impl RepoMcp {
         branch: &BranchName,
         index: &Index,
     ) -> bool {
-        let missed = AtomicBool::new(false);
-        let missed = &missed;
         let drawn = futures::stream::iter(index.pictured().into_iter().map(Ok::<_, ()>))
             .try_for_each_concurrent(DRAWN_AHEAD, |path| async move {
                 let (Some(key), Ok(file)) = (
@@ -382,18 +427,13 @@ impl RepoMcp {
                     .map_err(|error| {
                         tracing::debug!(%error, "a picture was not drawn ahead");
                     })?;
-                // An empty answer for a stage may only mean its server is away, so it is left to
-                // be asked again, and this revision is not done.
-                if answer.data.is_none() && is_stage(&path) {
-                    missed.store(true, Ordering::Relaxed);
-                    return Ok(());
-                }
-                self.keep_for(index, &path, &kept_of(answer.media_type, answer.data))
+                self.pictures
+                    .keep(&key, &kept_of(answer.media_type, answer.data))
                     .await;
                 Ok(())
             })
             .await;
-        drawn.is_ok() && !missed.load(Ordering::Relaxed)
+        drawn.is_ok()
     }
 
     /// What is kept of what a page shows.
@@ -404,15 +444,7 @@ impl RepoMcp {
         let found: Vec<_> = futures::stream::iter(wanted)
             .map(|(repository, index, path)| async move {
                 let key = index.picture_key(path.as_str())?;
-                let kept = match self.pictures.get(&key).await {
-                    Some(kept) => kept,
-                    // The stage's last picture, until drawing ahead asks about this tip.
-                    None => {
-                        self.pictures
-                            .get(&index.content_key(path.as_str())?)
-                            .await?
-                    }
-                };
+                let kept = self.pictures.get(&key).await?;
                 Some((repository, path, kept))
             })
             .buffered(READS_AT_ONCE)
@@ -467,44 +499,13 @@ impl RepoMcp {
                 };
                 let at = folder.path.as_ref().map_or("", FilePath::as_str);
                 Cover {
-                    files: files(&index.cover_of(at)),
+                    files: files(&portraits::cover(reader, &folder.repository, &index, at).await),
                 }
             })
             .buffered(READS_AT_ONCE)
             .collect()
             .await;
         Ok(Covers { covers })
-    }
-
-    /// Keeps a picture under what it shows at this revision, and by content alone for later ones.
-    async fn keep_for(&self, index: &Index, path: &str, kept: &Kept) {
-        if let Some(key) = index.picture_key(path) {
-            self.pictures.keep(&key, kept).await;
-        }
-        if let (Some(key), Kept::Picture { .. }) = (index.content_key(path), kept) {
-            self.pictures.keep(&key, kept).await;
-        }
-    }
-
-    /// Keeps what the Thumb server answered of a repository's small pictures, under what they show
-    /// at the tip.
-    async fn keep(
-        &self,
-        reader: &Reader,
-        repository: &RepositoryId,
-        branch: &BranchName,
-        kept: Vec<(FilePath, Kept)>,
-    ) {
-        // One revision is no tip to index; the Thumb server keeps its pictures by content.
-        if branch.as_str().starts_with('@') {
-            return;
-        }
-        let Ok(index) = self.indexes.at_tip(reader, repository, branch).await else {
-            return;
-        };
-        for (path, kept) in kept {
-            self.keep_for(&index, path.as_str(), &kept).await;
-        }
     }
 
     /// What is ready of many files by one request, from the Thumb server, which reads them as the
@@ -554,26 +555,12 @@ impl RepoMcp {
             })
             .await
             .map_err(|error| ToolError::Rejected(format!("reading the files: {error}")))?;
-        let mut by_place: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();
-        for ((at, file), one) in files.iter().zip(ready.thumbnails) {
-            if !one.pending && request.size == ThumbnailSize::Small {
-                by_place
-                    .entry((file.repository.clone(), file.branch.clone()))
-                    .or_default()
-                    .push((
-                        file.path.clone(),
-                        kept_of(one.media_type.clone(), one.data.clone()),
-                    ));
-            }
+        for ((at, _), one) in files.iter().zip(ready.thumbnails) {
             thumbnails[*at] = ReadyThumbnail {
                 media_type: one.media_type,
                 data: one.data,
                 pending: one.pending,
             };
-        }
-        let reader = self.reader(&context)?;
-        for ((repository, branch), kept) in by_place {
-            self.keep(&reader, &repository, &branch, kept).await;
         }
         Ok(FileThumbnails { thumbnails })
     }
@@ -606,19 +593,6 @@ impl RepoMcp {
             .call(asked)
             .await
             .map_err(|error| ToolError::Rejected(format!("reading the file: {error}")))?;
-        // An empty answer for a stage may only mean its server is away.
-        if request.size == ThumbnailSize::Small
-            && (drawn.data.is_some() || !is_stage(request.path.file_name()))
-        {
-            let kept = kept_of(drawn.media_type.clone(), drawn.data.clone());
-            self.keep(
-                &self.reader(&context)?,
-                &request.repository,
-                &request.branch,
-                vec![(request.path.clone(), kept)],
-            )
-            .await;
-        }
         Ok(FileThumbnail {
             media_type: drawn.media_type,
             data: drawn.data,

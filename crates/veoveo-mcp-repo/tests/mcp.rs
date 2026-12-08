@@ -74,6 +74,11 @@ async fn a_path_that_climbs_is_refused_before_any_read() {
         for (name, arguments) in [
             ("list_files", json!({"repository": "r", "path": "../other"})),
             (
+                "browse",
+                json!({"repository": "r", "file": "assets/../other.usda"}),
+            ),
+            ("browse", json!({"file": "assets/demo.usda"})),
+            (
                 "thumbnail",
                 json!({"repository": "r", "branch": "main", "path": "a/../../b"}),
             ),
