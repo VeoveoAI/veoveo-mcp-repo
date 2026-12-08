@@ -194,12 +194,12 @@ impl RepoMcp {
         request: BrowseRequest,
         context: RequestContext<RoleServer>,
     ) -> Result<Browse, ToolError> {
-        let reader = self.reader(&context)?;
         let branch = branch_or_default(request.branch);
         if let Some(path) = request.file {
             let repository = request.repository.ok_or_else(|| {
                 ToolError::Rejected("an exact file needs a repository".to_owned())
             })?;
+            let reader = self.reader(&context)?;
             let index = self
                 .indexes
                 .at_tip(&reader, &repository, &branch)
@@ -237,6 +237,7 @@ impl RepoMcp {
             .as_deref()
             .map(str::trim)
             .filter(|search| !search.is_empty());
+        let reader = self.reader(&context)?;
         let mut filling = false;
         let mut revision = None;
         let (items, total, wanted) = match request.repository {
