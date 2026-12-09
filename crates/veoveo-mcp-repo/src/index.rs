@@ -351,7 +351,7 @@ impl Index {
         let address = self.addresses.get(path)?;
         match extension(path).as_deref() {
             Some("ply") => Some(format!("ply-direct-color-{address}")),
-            Some("fbx") => Some(format!("fbx-ascii-reader-{address}")),
+            Some("fbx") => Some(format!("fbx-ascii-importer-{address}")),
             _ => Some(address.clone()),
         }
     }
@@ -567,6 +567,23 @@ mod tests {
             assert_eq!(picture_rank(name), Some(1), "{name}");
         }
         assert_eq!(picture_rank("voice.txt"), None);
+    }
+
+    #[test]
+    fn fbx_inline_pictures_retry_after_the_ascii_importer_change() {
+        let mut index = dataset();
+        for path in ["mesh.fbx", "mesh.ply", "mesh.stl"] {
+            index
+                .addresses
+                .insert(path.to_owned(), "address".to_owned());
+        }
+        for (path, key) in [
+            ("mesh.fbx", "fbx-ascii-importer-address"),
+            ("mesh.ply", "ply-direct-color-address"),
+            ("mesh.stl", "address"),
+        ] {
+            assert_eq!(index.picture_key(path).as_deref(), Some(key));
+        }
     }
 
     #[test]

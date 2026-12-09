@@ -129,7 +129,8 @@ For model formats whose relative references may reach other files, including
 glTF and OBJ, a root content address is insufficient to serve a kept image.
 Files delegates those pictures to Thumb for source validation, including
 inline pictures, folder covers and batches. Kept PLY and FBX pictures are
-scoped to the current Thumb recipe for those formats. A published robot package can use
+scoped to the current Thumb recipe for those formats, including the ASCII FBX
+import path, so a prior missing inline picture can recover. A published robot package can use
 its source-bound portrait. Its cover points to the portrait's actual Lore path
 at the selected revision, with its own read authorization. Files checks the
 package's SOURCE.json, its exact URDF entry, and the portrait's recorded byte
