@@ -18,9 +18,9 @@ veoveo-types = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157c
 # feature for hosting, registration and the forwarded identity.
 veoveo-hub-sdk = { git = "https://github.com/VeoveoAI/veoveo-hub-sdk", rev = "32f1ed3ec21b04f3d90528c85e6e712515937c59", default-features = false }
 # The App's look and its gallery.
-veoveo-hub-ui = { git = "https://github.com/VeoveoAI/veoveo-hub-ui", rev = "04e6d21c475e1ac15c898af0e7ee0349b16e61f6" }
+veoveo-hub-ui = { git = "https://github.com/VeoveoAI/veoveo-hub-ui", rev = "ac983d78444d6c453b0fdc87bd9f66b146c8bf3f" }
 # The Thumb server's contract, for pictures of files. It pins this SDK revision, so the two move together.
-veoveo-mcp-thumb = { git = "https://github.com/VeoveoAI/veoveo-mcp-thumb", rev = "960a410d4c1cd9d2d061285db32555a0c30315ee", default-features = false }
+veoveo-mcp-thumb = { git = "https://github.com/VeoveoAI/veoveo-mcp-thumb", rev = "572759fa5221c7be1f5751c519b3dad626a1c463", default-features = false }
 
 anyhow = "=1.0.104"
 axum = { version = "0.8.9", default-features = false }
@@ -41,6 +41,7 @@ url = "=2.5.9"
 schemars = { version = "1.2.2", features = ["uuid1"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.157"
+sha2 = "=0.11.0"
 thiserror = "=2.0.21"
 tokio = "1.53.1"
 

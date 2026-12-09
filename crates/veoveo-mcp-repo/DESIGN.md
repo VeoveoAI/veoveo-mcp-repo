@@ -117,6 +117,29 @@ agree with that pin. Root and folder navigation, pictures, search and file links
 continue to use the selected pin and current caller's ordinary native reads.
 Invalid folder traversal or conflicting pins do not start a gallery read.
 
+An exact file preview in Files identifies the repository, branch or revision, and
+file path. The containing folder remains the browsing location. Opening a copied
+preview reads that file as the current caller even if it lies beyond the current
+page. Gallery pages opt into their exact revision for preview keys and viewer
+addresses. Closing a preview leaves the current folder and the browser's
+existing browse parameters in place. The gallery offers the file's native
+viewer when the host registers one. Activity uses the shared gallery's media
+classification for audio waveforms and other visual file changes.
+
+For model formats whose relative references may reach other files, including
+glTF and OBJ, a root content address is insufficient to serve a kept image.
+Files delegates those pictures to Thumb for source validation, including
+inline pictures, folder covers and batches. Kept PLY and FBX pictures are
+scoped to the current Thumb recipe for those formats, including the ASCII FBX
+import path, so a prior missing inline picture can recover. A published robot package can use
+its source-bound portrait. Its cover points to the portrait's actual Lore path
+at the selected revision, with its own read authorization. Files checks the
+package's SOURCE.json, its exact URDF entry, and the portrait's recorded byte
+count and SHA-256 before taking it as the cover. A declared thumbnail digest
+selects its matching local portrait. Older manifests with separate model and
+thumbnail bindings can name the one root-level portrait without a thumbnail
+digest. The browser resolves eligible covers on demand.
+
 The viewer retains that exact Files location when tool input arrives before or
 after bridge initialization. The gallery navigation callback is resolved when
 used, after the native gallery has installed it. Changing repository or branch

@@ -121,6 +121,12 @@ pub struct BrowseRequest {
     /// How many items, at most 120.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    /// Resolve the exact file instead of listing a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FilePath>,
+    /// Return the listed revision for browser picture and viewer addresses.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub with_revision: bool,
 }
 
 /// One name on a page.
@@ -173,6 +179,12 @@ pub struct Browse {
     /// keeps browsing it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub filling: bool,
+    /// Exact source revision, when the browse request asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    /// Repository display name, filled for an exact file selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_name: Option<String>,
 }
 
 /// A folder of a repository; none is its top.

@@ -4,14 +4,19 @@
 // repositories.
 veoveoGallery((ui) => {
   // The native gallery installs ui.go after calling this adapter factory.
-  veoveoViewer.moves((at) => ui.go(at));
+  veoveoViewer.gallery(ui);
   const branch = () => veoveoViewer.filesBranch();
-  const viewUrl = (repository, path) =>
-    `/${["view", "lore", repository, branch(), ...path.split("/")].map(encodeURIComponent).join("/")}`;
-  const keyOf = (repository, path) => `${repository.id}\0${path}`;
-  const coverOf = (repository, cover) => cover.map((path) => ({ key: keyOf(repository, path), repository, path }));
+  const viewUrl = (item) => {
+    const parts = ["view", "lore", item.repository.id, item.branch, ...item.path.split("/")];
+    return `/${parts.map((part, index) => index === 3 ? encodeURIComponent(part).replace(/^%40/, "@") : encodeURIComponent(part)).join("/")}`;
+  };
+  const keyOf = (repository, ref, path) => `${repository.id}\0${ref}\0${path}`;
+  const refOf = (value, fallback) => value ? `@${value}` : fallback;
+  const coverOf = (repository, ref, cover) =>
+    cover.map((path) => ({ key: keyOf(repository, ref, path), repository, branch: ref, path }));
+  const sourceOf = (item) => ({ repository: item.repository.id, branch: item.branch, path: item.path });
 
-  const repositoryItem = (entry) => {
+  const repositoryItem = (entry, ref) => {
     const repository = { id: entry.repository, name: entry.name };
     return {
       key: `repository\0${repository.id}`,
@@ -21,47 +26,53 @@ veoveoGallery((ui) => {
       folder: true,
       repository,
       folders: [],
-      cover: entry.cover && coverOf(repository, entry.cover),
+      branch: ref,
+      cover: entry.cover && coverOf(repository, ref, entry.cover),
     };
   };
-  const itemOf = (repository, entry) => {
+  const itemOf = (repository, ref, entry) => {
+    const path = entry.stage || entry.path;
+    const key = keyOf(repository, ref, path);
     if (entry.type === "link") {
-      return { key: keyOf(repository, entry.path), name: entry.name, kind: "link", about: "Linked repository", disabled: true };
+      return { key, name: entry.name, kind: "link", about: "Linked repository", disabled: true };
     }
-    const fields = { repository, branch: branch(), path: entry.stage || entry.path, type: entry.type, size: entry.size };
+    const fields = { repository, branch: ref, path, type: entry.type, size: entry.size };
     if (entry.stage) {
       return {
-        key: keyOf(repository, entry.stage),
+        key,
         name: entry.name,
         kind: "scene",
         badge: "",
         about: ui.size(entry.size),
         fields,
         repository,
-        path: entry.stage,
+        branch: ref,
+        path,
         into: { repository, folders: entry.path.split("/") },
       };
     }
     if (entry.type === "directory") {
       return {
-        key: keyOf(repository, entry.path),
+        key,
         name: entry.name,
         kind: "folder",
         about: ui.size(entry.size) || "Folder",
         folder: true,
         repository,
         folders: entry.path.split("/"),
-        cover: entry.cover && coverOf(repository, entry.cover),
+        branch: ref,
+        cover: entry.cover && coverOf(repository, ref, entry.cover),
       };
     }
     return {
-      key: keyOf(repository, entry.path),
+      key,
       name: entry.name,
       kind: ui.kindOf(entry.name),
       about: ui.size(entry.size),
       fields,
       repository,
-      path: entry.path,
+      branch: ref,
+      path,
     };
   };
 
@@ -90,25 +101,30 @@ veoveoGallery((ui) => {
     title: "Repo",
     placeholder: "Search",
     remoteSearch: true,
+    refresh: true,
     list: async ({ at, search, cursor }) => {
       veoveoViewer.inRepository(at ? at.repository : null, at?.folders || []);
       const asked = {};
+      const current = branch();
       if (at) {
         asked.repository = at.repository.id;
-        asked.branch = branch();
+        asked.branch = current;
+        asked.with_revision = true;
         if (at.folders.length) asked.path = at.folders.join("/");
       }
       if (search) asked.search = search;
       if (cursor) asked.cursor = cursor;
       const page = await ui.tool("browse", asked);
       keepCompany(at, page.filling);
+      const ref = refOf(page.revision, current);
       return {
-        items: at ? page.items.map((entry) => itemOf(at.repository, entry)) : page.items.map(repositoryItem),
+        items: at ? page.items.map((entry) => itemOf(at.repository, ref, entry))
+          : page.items.map((entry) => repositoryItem(entry, ref)),
         next: page.next,
         trail: at ? trailOf(at) : [{ label: "Repositories" }],
         empty: at ? "Nothing here." : "You can read no repositories yet.",
         pictures: page.pictures.map((picture) => ({
-          key: `${picture.repository}\0${picture.path}`,
+          key: keyOf({ id: picture.repository }, ref, picture.path),
           mediaType: picture.mediaType,
           data: picture.data,
         })),
@@ -116,19 +132,48 @@ veoveoGallery((ui) => {
     },
     enter: (item) => ({ repository: item.repository, folders: item.folders }),
     covers: async (items) => {
-      const { covers } = await ui.tool("covers", {
-        branch: branch(),
-        folders: items.map((item) => (item.folders.length
-          ? { repository: item.repository.id, path: item.folders.join("/") }
-          : { repository: item.repository.id })),
+      const groups = new Map();
+      items.forEach((item, index) => {
+        if (!groups.has(item.branch)) groups.set(item.branch, []);
+        groups.get(item.branch).push({ item, index });
       });
-      return items.map((item, index) => coverOf(item.repository, covers[index]?.files || []));
+      const results = [];
+      await Promise.all([...groups].map(async ([ref, group]) => {
+        const { covers } = await ui.tool("covers", {
+          branch: ref,
+          folders: group.map(({ item }) => (item.folders.length
+            ? { repository: item.repository.id, path: item.folders.join("/") }
+            : { repository: item.repository.id })),
+        });
+        group.forEach(({ item, index }, offset) => {
+          results[index] = coverOf(item.repository, ref, covers[offset]?.files || []);
+        });
+      }));
+      return results;
     },
     thumbnails: async (items, size) => (await ui.tool("thumbnails", {
-      files: items.map((item) => ({ repository: item.repository.id, branch: branch(), path: item.path })),
+      files: items.map(sourceOf),
       size,
     }, ui.PICTURE_TIMEOUT)).thumbnails,
-    thumbnail: (item, size) => ui.tool("thumbnail", { repository: item.repository.id, branch: branch(), path: item.path, size }, ui.PICTURE_TIMEOUT),
-    open: (item) => viewUrl(item.repository.id, item.path),
+    thumbnail: (item, size) => ui.tool("thumbnail", { ...sourceOf(item), size }, ui.PICTURE_TIMEOUT),
+    open: viewUrl,
+    openLabel: (item) => item.kind === "scene" ? "Open in USD viewer" : "Open file",
+    location: {
+      encode: (item) => ({ previewRepository: item.repository.id, previewRef: item.branch, previewPath: item.path }),
+      key: (args) => {
+        const source = veoveoViewer.previewSource(args);
+        return source && keyOf({ id: source.repository }, source.branch, source.path);
+      },
+      resolve: async (args) => {
+        const source = veoveoViewer.previewSource(args);
+        if (!source) return null;
+        const { items, repositoryName } = await ui.tool("browse", {
+          repository: source.repository, branch: source.branch, file: source.path, with_revision: true,
+        });
+        if (!items.length) return null;
+        const repository = { id: source.repository, name: repositoryName || source.repository };
+        return itemOf(repository, source.branch, items[0]);
+      },
+    },
   };
 });

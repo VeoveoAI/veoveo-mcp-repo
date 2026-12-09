@@ -68,11 +68,16 @@ async fn tools_are_listed_with_their_permission() {
 }
 
 #[tokio::test]
-async fn a_path_that_climbs_is_refused_before_any_read() {
+async fn an_invalid_file_selection_is_refused_before_any_read() {
     tokio::time::timeout(Duration::from_secs(60), async {
         let reader = hub(&[FilesRead]);
         for (name, arguments) in [
             ("list_files", json!({"repository": "r", "path": "../other"})),
+            (
+                "browse",
+                json!({"repository": "r", "file": "assets/../other.usda"}),
+            ),
+            ("browse", json!({"file": "assets/demo.usda"})),
             (
                 "thumbnail",
                 json!({"repository": "r", "branch": "main", "path": "a/../../b"}),
@@ -81,7 +86,10 @@ async fn a_path_that_climbs_is_refused_before_any_read() {
             let refused = reader
                 .rpc("tools/call", json!({"name": name, "arguments": arguments}))
                 .await;
-            assert_eq!(refused["result"]["isError"], true, "{refused}");
+            assert_eq!(
+                refused["result"]["isError"], true,
+                "{name} {arguments}: {refused}"
+            );
         }
     })
     .await

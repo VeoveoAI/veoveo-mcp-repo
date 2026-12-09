@@ -26,6 +26,9 @@ const PICTURES: [&str; 29] = [
     "psd", "svg", "tga", "exr", "hdr", "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv",
     "mpg", "mpeg", "ogv", "3gp",
 ];
+const AUDIO: [&str; 10] = [
+    "mp3", "wav", "flac", "ogg", "oga", "m4a", "aac", "opus", "wma", "aiff",
+];
 const MODELS: [&str; 15] = [
     "glb", "gltf", "fbx", "obj", "stl", "ply", "dae", "3ds", "off", "step", "stp", "iges", "igs",
     "brep", "3mf",
@@ -37,6 +40,20 @@ fn extension(name: &str) -> Option<String> {
 
 pub fn is_stage(name: &str) -> bool {
     extension(name).is_some_and(|extension| STAGES.contains(&extension.as_str()))
+}
+
+pub fn needs_source_validation(path: &str) -> bool {
+    extension(path).is_some_and(|extension| {
+        matches!(
+            extension.as_str(),
+            "usd" | "usda" | "usdc" | "usdz" | "gltf" | "obj"
+        )
+    })
+}
+
+pub(crate) fn is_portrait(path: &str) -> bool {
+    !path.contains('/')
+        && extension(path).is_some_and(|suffix| matches!(suffix.as_str(), "jpeg" | "jpg" | "png"))
 }
 
 /// How well a file shows a folder, the lower the better, or nothing when it would not. Text and
@@ -51,7 +68,7 @@ fn rank(name: &str) -> Option<u8> {
     let is = |names: &[&str]| names.contains(&extension.as_str());
     if is(&STAGES) {
         Some(0)
-    } else if is(&PICTURES) {
+    } else if is(&PICTURES) || is(&AUDIO) {
         Some(1)
     } else if is(&MODELS) {
         Some(2)
@@ -225,6 +242,29 @@ impl Index {
         }
     }
 
+    /// The exact file in this revision's tree, including files within object cards.
+    pub fn exact_file(&self, path: &str) -> Option<Item> {
+        let children = &self.folders.get(parent_of(path))?.children;
+        children
+            .iter()
+            .find(|child| child.kind == EntryKind::File && child.path == path)
+            .map(|child| self.item(child))
+    }
+
+    /// A published robot portrait must be separate from model resource folders.
+    pub(crate) fn could_have_portrait(&self, folder: &str) -> bool {
+        self.folders.get(folder).is_some_and(|folder| {
+            folder
+                .children
+                .iter()
+                .any(|child| child.kind == EntryKind::File && child.name == "SOURCE.json")
+                && folder
+                    .children
+                    .iter()
+                    .any(|child| child.kind == EntryKind::File && is_portrait(&child.name))
+        })
+    }
+
     /// What shows a folder.
     pub fn cover_of(&self, folder: &str) -> Vec<String> {
         self.folders
@@ -303,25 +343,17 @@ impl Index {
         found
     }
 
-    /// A file's content alone, for showing the last picture of a stage until its tip's is asked for.
-    pub fn content_key(&self, path: &str) -> Option<String> {
-        self.addresses.get(path).cloned()
-    }
-
-    /// What names what a file's picture shows: its content, and for a stage that is not a package
-    /// the revision too, since it may name other files. None for a name the index does not hold.
+    /// The key for pictures this repository can serve using the file's own grant.
     pub fn picture_key(&self, path: &str) -> Option<String> {
+        if needs_source_validation(path) {
+            return None;
+        }
         let address = self.addresses.get(path)?;
-        let name = path.rsplit('/').next().unwrap_or_default();
-        Some(
-            match (
-                &self.revision,
-                is_stage(name) && !name.to_lowercase().ends_with(".usdz"),
-            ) {
-                (Some(revision), true) => format!("{address}-{revision}"),
-                _ => address.clone(),
-            },
-        )
+        match extension(path).as_deref() {
+            Some("ply") => Some(format!("ply-direct-color-{address}")),
+            Some("fbx") => Some(format!("fbx-ascii-importer-{address}")),
+            _ => Some(address.clone()),
+        }
     }
 }
 
@@ -530,11 +562,41 @@ mod tests {
     }
 
     #[test]
-    fn what_a_picture_shows_follows_content_and_a_stages_revision() {
+    fn audio_waveforms_can_show_in_activity_and_folder_covers() {
+        for name in ["voice.MP3", "tape.wav", "music.flac", "room.opus"] {
+            assert_eq!(picture_rank(name), Some(1), "{name}");
+        }
+        assert_eq!(picture_rank("voice.txt"), None);
+    }
+
+    #[test]
+    fn fbx_inline_pictures_retry_after_the_ascii_importer_change() {
+        let mut index = dataset();
+        for path in ["mesh.fbx", "mesh.ply", "mesh.stl"] {
+            index
+                .addresses
+                .insert(path.to_owned(), "address".to_owned());
+        }
+        for (path, key) in [
+            ("mesh.fbx", "fbx-ascii-importer-address"),
+            ("mesh.ply", "ply-direct-color-address"),
+            ("mesh.stl", "address"),
+        ] {
+            assert_eq!(index.picture_key(path).as_deref(), Some(key));
+        }
+    }
+
+    #[test]
+    fn only_a_single_files_picture_can_use_the_repository_cache() {
         let index = dataset();
         let stage = "rigid/kitchen/R001_microwave/02_steel/physx/model.usdc";
-        assert!(index.picture_key(stage).unwrap().ends_with("-abc"));
+        assert!(index.picture_key(stage).is_none());
+        assert!(needs_source_validation("meshes/body.GLTF"));
+        assert!(needs_source_validation("meshes/body.obj"));
+        assert!(needs_source_validation("models/scene.usdz"));
         assert!(!index.picture_key("README.md").unwrap().contains("abc"));
         assert_eq!(index.picture_key("nowhere.png"), None);
+        assert_eq!(index.exact_file(stage).unwrap().name, "model.usdc");
+        assert!(index.exact_file("rigid/kitchen").is_none());
     }
 }

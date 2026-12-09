@@ -42,15 +42,17 @@ const veoveoViewer = (() => {
   const who = (push) => push.by.email || push.by.name || "Someone";
   const titleOf = (message) => message.split("\n")[0] || "No message";
   const bodyOf = (message) => message.split("\n").slice(1).join("\n").trim();
-  const extension = (path) => {
-    const name = path.split("/").pop();
-    const dot = name.lastIndexOf(".");
-    return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  let mediaKind;
+  let extension;
+  const DOCUMENT_PREVIEWS = new Set(["pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp"]);
+  const VISUAL_PREVIEWS = new Set(["scene", "model", "image", "video", "audio"]);
+  const nameOf = (path) => path.split("/").pop();
+  const showsPicture = (path) => {
+    const name = nameOf(path);
+    return VISUAL_PREVIEWS.has(mediaKind(name)) || DOCUMENT_PREVIEWS.has(extension(name));
   };
-  const PICTURES = new Set(["usd", "usda", "usdc", "usdz", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif", "ico", "psd", "svg", "tga", "exr", "hdr", "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ogv", "3gp", "glb", "gltf", "fbx", "obj", "stl", "ply", "dae", "3ds", "off", "step", "stp", "iges", "igs", "brep", "3mf", "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "odp"]);
-  const showsPicture = (path) => PICTURES.has(extension(path));
-  const hasText = (path) => !showsPicture(path) || extension(path) === "usda";
-  const isStage = (path) => ["usd", "usda", "usdc", "usdz"].includes(extension(path));
+  const hasText = (path) => !showsPicture(path) || extension(nameOf(path)) === "usda";
+  const isStage = (path) => mediaKind(nameOf(path)) === "scene";
   const dayOf = (at) => {
     const date = new Date(at);
     const midnight = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
@@ -104,6 +106,7 @@ const veoveoViewer = (() => {
   let gallery = null;
   let connected = false;
   let heldEntry = null;
+  let linkedFolder = null;
   let turn = 0;
   const changes = new Map(); // `${id}\0${against}` -> a promise of the tool's answer
   const summaries = new Map(); // id -> summary
@@ -711,6 +714,15 @@ const veoveoViewer = (() => {
   });
 
   // The host forwards the existing App URL query through native tool input.
+  const previewSource = (asked) => {
+    const { previewRepository: repository, previewRef: branch, previewPath: path } = asked;
+    if (typeof repository !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(repository)
+        || typeof branch !== "string" || !branch || branch.length > 4096
+        || /[\x00-\x1f\x7f]/.test(branch)
+        || typeof path !== "string" || !path || path.length > 4096 || /[\\\x00-\x1f\x7f]/.test(path)
+        || path.split("/").some((part) => !part || part === "." || part === "..")) return null;
+    return { repository, branch, path };
+  };
   const filesLocation = (asked) => {
     if (asked.view !== "files" || typeof asked.repository !== "string"
         || typeof asked.revision !== "string" || !/^[0-9a-f]{32}$/.test(asked.repository)
@@ -724,12 +736,20 @@ const veoveoViewer = (() => {
       branch: `@${asked.revision}`, folders };
   };
   const enter = async (asked) => {
-    if (asked.view === "files") {
-      const location = filesLocation(asked);
+    const preview = previewSource(asked);
+    if (asked.view === "files" || (preview && !asked.repository)) {
+      const location = asked.view === "files" ? filesLocation(asked)
+        : { repository: { id: preview.repository, name: preview.repository }, branch: preview.branch,
+          folders: preview.path.split("/").slice(0, -1) };
       if (!location) {
         toast("This pinned folder address is invalid.");
         return;
       }
+      const address = `${location.repository.id}\0${location.branch}\0${location.folders.join("/")}`;
+      if (state.view === "files" && (asked.view === "files"
+        ? linkedFolder === address
+        : state.repository?.id === location.repository.id)) return;
+      linkedFolder = asked.view === "files" ? address : null;
       ++turn; // An earlier activity reply cannot replace the selected location.
       state.repository = location.repository;
       state.branch = location.branch;
@@ -741,6 +761,7 @@ const veoveoViewer = (() => {
       render();
       return;
     }
+    linkedFolder = null;
     state.repository = { id: asked.repository, name: asked.repositoryName || asked.repository };
     state.branch = asked.branch || null;
     state.filesFolders = [];
@@ -758,7 +779,7 @@ const veoveoViewer = (() => {
     const message = event.data;
     if (!message || message.method !== "ui/notifications/tool-input") return;
     const asked = message.params?.arguments || {};
-    if (!asked.repository) return;
+    if (!asked.repository && !previewSource(asked)) return;
     if (!connected) heldEntry = asked;
     else void enter(asked);
   });
@@ -782,8 +803,13 @@ const veoveoViewer = (() => {
   return {
     /** Which branch the gallery reads. */
     filesBranch: () => state.branch || "main",
-    /** The gallery says how to move it. */
-    moves: (go) => { gallery = go; },
+    previewSource,
+    /** The gallery supplies navigation and its common media types. */
+    gallery: (ui) => {
+      gallery = (at) => ui.go(at);
+      mediaKind = ui.kindOf;
+      extension = ui.extensionOf;
+    },
     /** The gallery says where it went. */
     inRepository: (repository, folders = []) => {
       // The hidden gallery also bootstraps while Activity is selected.
