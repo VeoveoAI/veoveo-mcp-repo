@@ -33,7 +33,6 @@ server = [
     "dep:futures",
     "dep:reqwest",
     "dep:rmcp",
-    "dep:rustls",
     "dep:secrecy",
     "dep:serde_json",
     "dep:tokio",
@@ -67,7 +66,6 @@ dotenvy = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["rustls-no-provider"], optional = true }
 rmcp = { workspace = true, features = ["server", "macros", "schemars", "transport-streamable-http-server"], optional = true }
-rustls = { workspace = true, optional = true }
 secrecy = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["sync", "time", "net"] }
