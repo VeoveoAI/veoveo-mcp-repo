@@ -128,11 +128,15 @@ classification for audio waveforms and other visual file changes.
 For model formats whose relative references may reach other files, including
 glTF and OBJ, a root content address is insufficient to serve a kept image.
 Files delegates those pictures to Thumb for source validation, including
-inline pictures, folder covers and batches. A published robot package can use
+inline pictures, folder covers and batches. Kept PLY and FBX pictures are
+scoped to the current Thumb recipe for those formats. A published robot package can use
 its source-bound portrait. Its cover points to the portrait's actual Lore path
 at the selected revision, with its own read authorization. Files checks the
-package's SOURCE.json and the portrait's recorded byte count and SHA-256
-before taking it as the cover. The browser resolves eligible covers on demand.
+package's SOURCE.json, its exact URDF entry, and the portrait's recorded byte
+count and SHA-256 before taking it as the cover. A declared thumbnail digest
+selects its matching local portrait. Older manifests with separate model and
+thumbnail bindings can name the one root-level portrait without a thumbnail
+digest. The browser resolves eligible covers on demand.
 
 The viewer retains that exact Files location when tool input arrives before or
 after bridge initialization. The gallery navigation callback is resolved when

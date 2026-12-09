@@ -348,7 +348,12 @@ impl Index {
         if needs_source_validation(path) {
             return None;
         }
-        self.addresses.get(path).cloned()
+        let address = self.addresses.get(path)?;
+        match extension(path).as_deref() {
+            Some("ply") => Some(format!("ply-direct-color-{address}")),
+            Some("fbx") => Some(format!("fbx-ascii-reader-{address}")),
+            _ => Some(address.clone()),
+        }
     }
 }
 
