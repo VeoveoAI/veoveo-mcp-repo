@@ -16,11 +16,11 @@ veoveo-skills = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157
 veoveo-types = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
 # The Rust SDK for Veoveo MCP servers: the contract feature for declarations, the server
 # feature for hosting, registration and the forwarded identity.
-veoveo-hub-sdk = { git = "https://github.com/VeoveoAI/veoveo-hub-sdk", rev = "32f1ed3ec21b04f3d90528c85e6e712515937c59", default-features = false }
+veoveo-hub-sdk = { git = "https://github.com/VeoveoAI/veoveo-hub-sdk", rev = "acc9b8a92de9d06258a9b78c6d29472ea59aaf79", default-features = false }
 # The App's look and its gallery.
 veoveo-hub-ui = { git = "https://github.com/VeoveoAI/veoveo-hub-ui", rev = "ac983d78444d6c453b0fdc87bd9f66b146c8bf3f" }
 # The Thumb server's contract, for pictures of files. It pins this SDK revision, so the two move together.
-veoveo-mcp-thumb = { git = "https://github.com/VeoveoAI/veoveo-mcp-thumb", rev = "572759fa5221c7be1f5751c519b3dad626a1c463", default-features = false }
+veoveo-mcp-thumb = { git = "https://github.com/VeoveoAI/veoveo-mcp-thumb", rev = "4dce2128d64f3f6a9381de82949506c6257755a5", default-features = false }
 
 anyhow = "=1.0.104"
 axum = { version = "0.8.9", default-features = false }
