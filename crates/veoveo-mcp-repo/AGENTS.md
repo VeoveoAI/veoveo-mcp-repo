@@ -25,4 +25,4 @@ Lore repositories for agents and people: what people did (`activity`, `changes`,
 
 - `cargo test -p veoveo-mcp-repo`, as the `dev` image provides it.
 - `tests/mcp.rs` calls the server through the SDK's test Hub.
-- `docker build --target check .` runs the gate.
+- `docker build --target check .` is a recommended option for component checks.
