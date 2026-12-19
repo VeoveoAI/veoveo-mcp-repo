@@ -1,5 +1,6 @@
 //! One typed route table binds requests, outputs, discovery and current permissions.
 mod declarations;
+mod knowledge;
 mod portraits;
 mod requirements;
 mod setup;
@@ -28,8 +29,8 @@ use crate::{
         EntryType, FileDiff, FileDiffRequest, FileEntry, FileListing, FilePath, FileThumbnail,
         FileThumbnails, LinkPushes, LinkPushesRequest, ListFilesRequest, MOST_AT_ONCE,
         MOST_ON_A_PAGE, MOST_SUMMARIES, PagePicture, ReadyThumbnail, RepoPermission, RepositoryId,
-        RepositorySummary, Revision, Summaries, SummariesRequest, Summary, ThumbnailRequest,
-        ThumbnailSize, ThumbnailsRequest,
+        Revision, Summaries, SummariesRequest, Summary, ThumbnailRequest, ThumbnailSize,
+        ThumbnailsRequest,
     },
     hub::{EntryKind, FileAt, Hub, HubError, Reader},
     index::{Index, Indexes, Item, is_stage, picture_rank},
@@ -83,7 +84,7 @@ pub fn force_setup() {
 pub fn app_document() -> std::io::Result<AppHtml> {
     let style = serde_json::to_string(VIEWER_STYLE).map_err(std::io::Error::other)?;
     let adapter = format!("const VIEWER_STYLE = {style};\n{VIEWER}\n{GALLERY_ADAPTER}");
-    AppHtml::load(&veoveo_hub_ui::gallery_file(APP_TITLE, &adapter)?)
+    AppHtml::new(veoveo_hub_ui::gallery(APP_TITLE, &adapter))
 }
 
 #[derive(Clone)]
@@ -132,19 +133,11 @@ impl RepoMcp {
     ) -> Result<FileListing, ToolError> {
         let reader = self.reader(&context)?;
         let Some(repository) = request.repository else {
-            let mut repositories = reader
-                .repositories()
+            let repositories = knowledge::repository_summaries(&reader)
                 .await
                 .map_err(|error| refused("listing your repositories", &error))?;
-            repositories.sort_by_key(|repository| repository.name.to_lowercase());
             return Ok(FileListing {
-                repositories: repositories
-                    .into_iter()
-                    .map(|repository| RepositorySummary {
-                        id: repository.id,
-                        name: repository.name,
-                    })
-                    .collect(),
+                repositories,
                 repository: None,
                 branch: None,
                 path: None,
@@ -1042,8 +1035,10 @@ fn app() -> AppUri {
 }
 
 static ROUTES: LazyLock<Routes<RepoMcp>> = LazyLock::new(|| {
-    Routes::<RepoMcp>::builder(policy())
+    let routes=Routes::<RepoMcp>::builder(policy())
         .uses(thumb::ThumbPermission::ThumbnailsRead.name())
+        .uses(veoveo_mcp_embedding::contract::EmbeddingPermission::EmbeddingsCreate.name())
+        .knowledge(policy(),knowledge::RepositorySearch)
         .calls_hub()
         .tool::<ListFilesRequest, _, _>(
             "List the Lore repositories you can read or, given a `repository`, what a folder of it holds on a branch: `main` and its top by default.",
@@ -1119,8 +1114,8 @@ static ROUTES: LazyLock<Routes<RepoMcp>> = LazyLock::new(|| {
                 LinkPushesRequest::TOOL,
             ],
             &[UiVisibility::App],
-        )
-        .build()
+        );
+    knowledge::register(routes).build()
 });
 
 impl DomainServer for RepoMcp {

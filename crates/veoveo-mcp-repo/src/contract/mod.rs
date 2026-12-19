@@ -3,7 +3,12 @@
 
 mod activity;
 mod calls;
-pub use calls::RepoProvider;
+mod ontology;
+pub use calls::{ReadRepository, ReadRepositoryDescription, ReadRepositoryRevision, RepoProvider};
+pub use ontology::{
+    RepositoryRevisionSummary, repository_type, repository_types, revision_predicate,
+    revision_type, revision_types,
+};
 mod files;
 mod ids;
 mod permissions;

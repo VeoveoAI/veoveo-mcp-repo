@@ -51,6 +51,51 @@ at it with its own bearer. This server has no tables and never reaches Lore's sc
 
 `thumbnail` asks the [Thumb server](https://github.com/VeoveoAI/veoveo-mcp-thumb/blob/main/crates/veoveo-mcp-thumb/DESIGN.md) as the same person, since a view reads only its own server. This server makes no pictures.
 
+## Repository meaning
+
+Expose each readable repository as `repo://repositories/{repository}`,
+using its immutable Lore repository ID, and pair its template with
+`repo://repositories/{repository}/description`. The record is the same
+summary that `list_files` returns at the root. Use the same caller and
+`repo.files.read` for these reads and for the `repo.repositories`
+[knowledge collection](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/DESIGN.md#knowledge).
+Search the names from the caller's fresh repository listing using the SDK
+snapshot ranker and caller-bound Embedding client. Re-read the same caller
+listing before returning ranked hits and reject a changed identity or name. A search
+does not enumerate trees, pushes, grants, pictures or file contents.
+Search hits and JSON-LD share the types `http://www.w3.org/ns/prov#Entity`
+and `https://veoveo.ai/vocab/Repository`.
+
+On a description read, a caller-readable branch tip can identify a
+version of the repository. Use
+[dcterms:hasVersion](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/#hasVersion)
+to link to `repo://repositories/{repository}/revisions/{revision}` by
+immutable revision. Return the authorized revision summary there.
+Recheck the exact repository and revision under the person's own Lore
+access before exposing an edge or answering its target. Never redirect
+an old address to a new tip. Verify the repository echoed by the branch
+and history responses and the requested branch label echoed by history.
+Start native history at the exact revision and require that identity in
+the result. Use the actual branch for a tip. For a revision address the
+required route label conveys no branch membership.
+
+Deduplicate branch tips by revision before opening any summaries.
+Check up to 64 distinct tips concurrently under one deadline and omit
+each explicitly missing or denied tip. Refuse a larger set, a timed-out
+batch or a failed observation. Recheck the caller's current
+repository listing before returning a description or revision summary. The
+revision summary carries its repository, immutable revision, number, message,
+commit time and parent if present. The revision is a `prov:Entity` and a
+`https://veoveo.ai/vocab/RepositoryRevision`. Empty repositories remain
+readable without a version. A denied repository cannot yield even a
+cached name or an outgoing link.
+
+No author names or private commit details enter the semantic links.
+
+Use the SDK SHACL shape to declare the `Repository` class and its
+optional outgoing `dcterms:hasVersion` path to `RepositoryRevision`.
+The same expanded class and path IRIs govern the authorized description.
+
 ## What People Did
 
 Agents do the editing, so this server is for seeing what they did. Everything is done by a person or on behalf of one: an agent pushes as the person it works for, and
@@ -84,6 +129,10 @@ Lore's revision history holds no agents, so none is named. `Serving` and `Build 
 someone has since pushed past is not shown. The page reads again when the person asks, as a view does.
 
 ## The Gallery
+
+Assemble each App document in memory from the shared gallery and the
+Repo adapter. Validate the complete document with the SDK before serving
+it. Concurrent server instances share no temporary document.
 
 The Files view opens on the repositories the person can read, then their folders and files, each folder's card showing pictures of
 what it holds. The look and the behavior are [veoveo-hub-ui](https://github.com/VeoveoAI/veoveo-hub-ui)'s gallery. `assets/repositories.js`

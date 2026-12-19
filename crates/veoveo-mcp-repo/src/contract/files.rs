@@ -24,7 +24,9 @@ pub struct ListFilesRequest {
 }
 
 /// A repository the caller can read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, veoveo_hub_sdk::SingleOutput,
+)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RepositorySummary {
     pub id: RepositoryId,

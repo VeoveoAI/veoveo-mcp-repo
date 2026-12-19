@@ -3,6 +3,7 @@
 //! parsing, so no address is built or split by hand.
 use std::{borrow::Cow, error::Error, fmt};
 
+use super::{RepositoryId, Revision};
 use veoveo_types::{ResourceFieldCodec, ResourceRouteError, ResourceUriError, Vocabulary};
 
 /// A resource address that failed admission.
@@ -54,6 +55,17 @@ pub enum RepoResource {
     Document(#[resource(variable = "doc_id", codec = RepoFieldCodec)] RepoDocument),
     #[resource(template = "repo://contract")]
     Contract,
+    #[resource(template = "repo://repositories/{repository}")]
+    Repository(#[resource(variable="repository",codec=RepoFieldCodec)] RepositoryId),
+    #[resource(template = "repo://repositories/{repository}/description")]
+    RepositoryDescription(#[resource(variable="repository",codec=RepoFieldCodec)] RepositoryId),
+    #[resource(template = "repo://repositories/{repository}/revisions/{revision}")]
+    RepositoryRevision {
+        #[resource(codec=RepoFieldCodec)]
+        repository: RepositoryId,
+        #[resource(codec=RepoFieldCodec)]
+        revision: Revision,
+    },
 }
 
 fn route_error(error: ResourceRouteError) -> RepoResourceError {
@@ -73,6 +85,25 @@ impl ResourceFieldCodec<RepoDocument> for RepoFieldCodec {
             .map_err(|_| RepoResourceError::UnknownResource)
     }
     fn text(value: &RepoDocument) -> Cow<'_, str> {
+        value.as_str().into()
+    }
+}
+
+impl ResourceFieldCodec<RepositoryId> for RepoFieldCodec {
+    type Error = RepoResourceError;
+    fn parse(value: &str) -> Result<RepositoryId, Self::Error> {
+        RepositoryId::parse(value).map_err(|_| RepoResourceError::UnknownResource)
+    }
+    fn text(value: &RepositoryId) -> Cow<'_, str> {
+        value.as_str().into()
+    }
+}
+impl ResourceFieldCodec<Revision> for RepoFieldCodec {
+    type Error = RepoResourceError;
+    fn parse(value: &str) -> Result<Revision, Self::Error> {
+        Revision::parse(value).map_err(|_| RepoResourceError::UnknownResource)
+    }
+    fn text(value: &Revision) -> Cow<'_, str> {
         value.as_str().into()
     }
 }
@@ -98,7 +129,14 @@ mod tests {
 
     #[test]
     fn addresses_round_trip_through_their_routes() {
-        for uri in ["repo://docs", "repo://docs/agents", "repo://contract"] {
+        for uri in [
+            "repo://docs",
+            "repo://docs/agents",
+            "repo://contract",
+            "repo://repositories/r",
+            "repo://repositories/r/description",
+            &format!("repo://repositories/r/revisions/{}", "a".repeat(64)),
+        ] {
             let address = parse(uri).unwrap_or_else(|error| panic!("{uri}: {error}"));
             assert_eq!(address.to_uri().unwrap().as_str(), uri);
         }
@@ -110,6 +148,8 @@ mod tests {
             "repo://docs/unknown",
             "repo://other",
             "repo://contract/extra",
+            "repo://repositories/r/revisions/latest",
+            "repo://repositories/r/description?branch=main",
             "media://contract",
         ] {
             assert!(parse(uri).is_err(), "{uri}");

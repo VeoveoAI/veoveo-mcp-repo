@@ -47,6 +47,8 @@ pub enum HubError {
     /// The Hub answered for a revision without naming it.
     #[error("the Hub's answer does not name the revision")]
     NoSuchRevision,
+    #[error("the Hub answered for a different repository or branch")]
+    MismatchedAnswer,
 }
 
 impl From<reqwest::Error> for HubError {
@@ -147,12 +149,15 @@ pub struct Branch {
 
 #[derive(Debug, Deserialize)]
 struct Branches {
+    repository: RepositoryId,
     branches: Vec<Branch>,
 }
 
 /// A page of a branch's revisions, newest first, and where the next page starts.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct HistoryPage {
+    repository: RepositoryId,
+    branch: String,
     pub revisions: Vec<RevisionRecord>,
     #[serde(default)]
     pub next: Option<Revision>,
@@ -435,7 +440,11 @@ impl Reader {
             .hub
             .route(["lore", "repositories", repository.as_str(), "branches"]);
         let answer = self.get(url, LISTING_TIMEOUT).await?;
-        Ok(serde_json::from_slice::<Branches>(&answer.body)?.branches)
+        let answer: Branches = serde_json::from_slice(&answer.body)?;
+        if &answer.repository != repository {
+            return Err(HubError::MismatchedAnswer);
+        }
+        Ok(answer.branches)
     }
 
     /// `GET /lore/repositories/{id}/history/{branch}`: up to `count` revisions, newest
@@ -462,7 +471,11 @@ impl Reader {
             }
         }
         let answer = self.get(url, LISTING_TIMEOUT).await?;
-        Ok(serde_json::from_slice(&answer.body)?)
+        let history: HistoryPage = serde_json::from_slice(&answer.body)?;
+        if &history.repository != repository || history.branch != branch {
+            return Err(HubError::MismatchedAnswer);
+        }
+        Ok(history)
     }
 
     /// `GET /lore/repositories/{id}/changes/{revision}`: what it changed, compared with

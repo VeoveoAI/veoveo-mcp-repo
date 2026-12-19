@@ -52,6 +52,7 @@ async fn tools_are_listed_with_their_permission() {
                 "file_diff",
                 "link_pushes",
                 "list_files",
+                "search_knowledge",
                 "summaries",
                 "thumbnail",
                 "thumbnails"
@@ -62,6 +63,28 @@ async fn tools_are_listed_with_their_permission() {
             .rpc("tools/call", json!({"name": "list_files", "arguments": {}}))
             .await;
         assert!(refused["error"].is_object(), "{refused}");
+        let reader = hub(&[FilesRead]);
+        let listed = reader.rpc("resources/templates/list", json!({})).await;
+        let templates = listed["result"]["resourceTemplates"].as_array().unwrap();
+        let record = templates
+            .iter()
+            .find(|template| template["uriTemplate"] == "repo://repositories/{repository}")
+            .unwrap();
+        assert_eq!(
+            record["_meta"]["ai.veoveo/knowledge"]["collection"],
+            "repo.repositories"
+        );
+        assert_eq!(
+            record["_meta"]["ai.veoveo/ontology"]["descriptionTemplate"],
+            "repo://repositories/{repository}/description"
+        );
+        let denied = hub(&[])
+            .rpc(
+                "resources/read",
+                json!({"uri":"repo://repositories/r/description"}),
+            )
+            .await;
+        assert!(denied["error"].is_object(), "{denied}");
     })
     .await
     .expect("the test finished in time");
